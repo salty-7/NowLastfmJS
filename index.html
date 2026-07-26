@@ -1,29 +1,73 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
     <title>NowPlaying from Last.fm</title>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-    <script src="lastfm_js.js"></script>
-    <link rel="stylesheet" type="text/css" href="style.css">
+    <meta name="description" content="Last.fmの再生中の曲を取得して、Xに投稿します。">
+    <link rel="stylesheet" href="style.css">
     <link rel="icon" href="img/favicon.ico">
     <link rel="apple-touch-icon" href="img/apple-touch-icon-180x180.png" sizes="180x180">
     <link rel="icon" type="image/png" href="img/android-chrome-192x192.png" sizes="192x192">
+    <script type="module" src="app.js"></script>
 </head>
-<body onload="init()">
-    <h1>NowPlaying from Last.fm</h1>
-    <div>
-        <textarea id='kekka'>ここに結果が表示されるよ！</textarea>
-    </div>
-    <div>
-        <a href="#" id='btn' class="btn-square-pop" onclick="get_nowplaying()">Reload</a>
-    </div>
-    <div>
-        <a href="#" id='tw' class="btn-square-pop" onclick="post()">tweet</a>
-    </div>
-    <div>
-        username:<input type="text" id='username'><br>
-        api-key:<input type="text" id='apikey'><br>
-        <a href="#" id='save' onclick="save_cookies()">save</a>
-    </div>
+<body>
+    <main class="card">
+        <h1>NowPlaying <span>from Last.fm</span></h1>
+
+        <section class="track" aria-live="polite">
+            <img class="art" id="art" alt="" src="" hidden>
+            <div class="art art--empty" id="art-placeholder" aria-hidden="true">♪</div>
+            <div class="track-text">
+                <p class="status" id="status">設定を入力してください</p>
+                <p class="title" id="title">—</p>
+                <p class="artist" id="artist"></p>
+            </div>
+        </section>
+
+        <p class="error" id="error" role="alert" hidden></p>
+
+        <label class="visually-hidden" for="post-text">投稿する文章</label>
+        <textarea id="post-text" rows="3" placeholder="ここに投稿する文章が入ります"></textarea>
+
+        <div class="actions">
+            <button type="button" id="reload">更新</button>
+            <a id="tweet" class="button button--primary" href="https://x.com/intent/post" target="_blank" rel="noopener">Xに投稿</a>
+        </div>
+
+        <details class="settings" id="settings">
+            <summary>設定</summary>
+
+            <div class="field">
+                <label for="username">Last.fm ユーザー名</label>
+                <input type="text" id="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+            </div>
+
+            <div class="field">
+                <label for="apikey">API キー</label>
+                <input type="password" id="apikey" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                <p class="hint">
+                    <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Last.fmで取得</a>できます。
+                </p>
+            </div>
+
+            <div class="field">
+                <label for="template">投稿文のテンプレート</label>
+                <textarea id="template" rows="2" spellcheck="false"></textarea>
+                <p class="hint">
+                    <code>{track}</code> <code>{artist}</code> <code>{album}</code> <code>{url}</code>
+                    <code>{profile}</code> が置き換わります。
+                </p>
+            </div>
+
+            <p class="hint" id="saved-note">入力すると自動で保存されます。iOSでは、ホーム画面に追加しておくと設定が消えにくくなります。</p>
+        </details>
+    </main>
+
+    <footer class="site-footer">
+        作者 <a href="https://x.com/salty_7" target="_blank" rel="noopener">@salty_7</a>
+        ・ ソース <a href="https://github.com/salty-7/NowLastfmJS" target="_blank" rel="noopener">GitHub</a>
+    </footer>
 </body>
 </html>
