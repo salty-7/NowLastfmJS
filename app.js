@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'nowlastfm-settings';
 const DEFAULT_TEMPLATE = '🎶Nowplaying: {track} / {artist}';
-const API_ENDPOINT = 'https://ws.audioscrobbler.com/2.0/';
+const API_ENDPOINT = 'https://api.listenbrainz.org/1/';
 
 const el = {
   art: document.getElementById('art'),
@@ -14,7 +14,6 @@ const el = {
   tweet: document.getElementById('tweet'),
   settings: document.getElementById('settings'),
   username: document.getElementById('username'),
-  apikey: document.getElementById('apikey'),
   template: document.getElementById('template'),
 };
 
@@ -30,7 +29,13 @@ function loadSettings() {
   } catch {
     stored = null;
   }
-  return { username: '', apiKey: '', template: DEFAULT_TEMPLATE, ...(stored ?? migrateFromCookies()) };
+  const merged = { username: '', template: DEFAULT_TEMPLATE, ...(stored ?? migrateFromCookies()) };
+  // Last.fm時代のAPIキーはもう使わない。端末に残さないよう消しておく。
+  if ('apiKey' in merged) {
+    delete merged.apiKey;
+    saveSettings(merged);
+  }
+  return merged;
 }
 
 function saveSettings(settings) {
@@ -67,7 +72,7 @@ function migrateFromCookies() {
       return value ?? '';
     }
   };
-  const migrated = { username: decode(jar.get('username')), apiKey: decode(jar.get('apikey')) };
+  const migrated = { username: decode(jar.get('username')) };
 
   for (const name of ['username', 'apikey']) {
     document.cookie = `${name}=;Max-Age=0;Path=/;SameSite=Lax`;
@@ -96,14 +101,47 @@ function clearError() {
   el.error.hidden = true;
 }
 
-function renderArtwork(track) {
-  const images = Array.isArray(track?.image) ? track.image : [];
-  const bySize = (size) => images.find((image) => image.size === size)?.['#text'];
-  const url = bySize('extralarge') || bySize('large') || bySize('medium');
+/** ListenBrainzの曲情報から、表示や投稿に使う形へまとめる。 */
+function normalizeListen(listen) {
+  const meta = listen?.track_metadata ?? {};
+  const info = meta.additional_info ?? {};
+  const mapping = meta.mbid_mapping ?? {};
+  const recordingMbid = mapping.recording_mbid || info.recording_mbid;
 
-  el.art.hidden = !url;
-  el.artPlaceholder.hidden = Boolean(url);
-  if (url) el.art.src = url;
+  return {
+    name: meta.track_name ?? '',
+    artist: meta.artist_name ?? '',
+    album: meta.release_name ?? '',
+    url: recordingMbid ? `https://musicbrainz.org/recording/${recordingMbid}` : info.origin_url ?? '',
+    artwork: artworkUrl(mapping, info),
+  };
+}
+
+/**
+ * ジャケット画像はCover Art Archiveから引く。
+ * MusicBrainzと照合済みならcaa_idで確実に、未照合でもリリースMBIDがあれば代表画像を試す。
+ */
+function artworkUrl(mapping, info) {
+  if (mapping.caa_release_mbid && mapping.caa_id) {
+    return `https://coverartarchive.org/release/${mapping.caa_release_mbid}/${mapping.caa_id}-250.jpg`;
+  }
+  const releaseMbid = mapping.release_mbid || info.release_mbid;
+  return releaseMbid ? `https://coverartarchive.org/release/${releaseMbid}/front-250` : '';
+}
+
+function showArtPlaceholder() {
+  el.art.hidden = true;
+  el.artPlaceholder.hidden = false;
+}
+
+function renderArtwork(track) {
+  if (!track.artwork) {
+    showArtPlaceholder();
+    return;
+  }
+  el.art.src = track.artwork;
+  el.art.hidden = false;
+  el.artPlaceholder.hidden = true;
 }
 
 function renderTrack(track, isNowPlaying) {
@@ -111,7 +149,7 @@ function renderTrack(track, isNowPlaying) {
   el.status.textContent = isNowPlaying ? '再生中' : '最後に聴いた曲';
   el.status.classList.toggle('status--live', isNowPlaying);
   el.title.textContent = track.name || '(タイトル不明)';
-  el.artist.textContent = track.artist?.['#text'] || '';
+  el.artist.textContent = track.artist;
   renderArtwork(track);
   el.postText.value = buildPostText(track);
   updateTweetLink();
@@ -121,11 +159,11 @@ function buildPostText(track) {
   const template = el.template.value || DEFAULT_TEMPLATE;
   const username = el.username.value.trim();
   const values = {
-    '{track}': track.name ?? '',
-    '{artist}': track.artist?.['#text'] ?? '',
-    '{album}': track.album?.['#text'] ?? '',
-    '{url}': track.url ?? '',
-    '{profile}': username ? `https://www.last.fm/user/${encodeURIComponent(username)}` : '',
+    '{track}': track.name,
+    '{artist}': track.artist,
+    '{album}': track.album,
+    '{url}': track.url,
+    '{profile}': username ? `https://listenbrainz.org/user/${encodeURIComponent(username)}/` : '',
   };
   // 知らない記法はそのまま残す。打ち間違いが消えるより気づきやすい。
   return template.replace(/\{\w+\}/g, (key) => values[key] ?? key);
@@ -139,12 +177,33 @@ function updateTweetLink() {
 
 // --- 取得 -------------------------------------------------------------------
 
+class ApiError extends Error {}
+
+/** ListenBrainzのAPIを呼ぶ。エラー時は {code, error} のJSONが返るので、その文言を使う。 */
+async function callApi(path, params = {}) {
+  const url = new URL(path, API_ENDPOINT);
+  url.search = new URLSearchParams(params);
+
+  const response = await fetch(url);
+  const data = await response.json().catch(() => null);
+
+  if (response.status === 404) {
+    throw new ApiError('ユーザーが見つかりませんでした。ListenBrainzのユーザー名を確認してください。');
+  }
+  if (response.status === 429) {
+    throw new ApiError('アクセスが集中しています。少し待ってから更新してください。');
+  }
+  if (!response.ok) {
+    throw new ApiError(`ListenBrainz: ${data?.error ?? `エラー（HTTP ${response.status}）`}`);
+  }
+  return data?.payload ?? {};
+}
+
 async function fetchNowPlaying() {
   const username = el.username.value.trim();
-  const apiKey = el.apikey.value.trim();
 
-  if (!username || !apiKey) {
-    showError('ユーザー名とAPIキーを設定してください。');
+  if (!username) {
+    showError('ListenBrainzのユーザー名を設定してください。');
     el.settings.open = true;
     return;
   }
@@ -153,42 +212,25 @@ async function fetchNowPlaying() {
   el.reload.disabled = true;
   el.status.textContent = '取得中…';
 
+  const userPath = `user/${encodeURIComponent(username)}/`;
+
   try {
-    const url = new URL(API_ENDPOINT);
-    url.search = new URLSearchParams({
-      method: 'user.getrecenttracks',
-      user: username,
-      api_key: apiKey,
-      format: 'json',
-      limit: '1',
-    });
-
-    const response = await fetch(url);
-    const data = await response.json().catch(() => null);
-
-    // Last.fmはエラーもJSONで返す（APIキー不正なら403など）ので、まず中身を見る。
-    if (data?.error) {
-      showError(`Last.fm: ${data.message ?? `エラー ${data.error}`}`);
-      el.status.textContent = '取得できませんでした';
-      return;
-    }
-    if (!response.ok) {
-      showError(`取得に失敗しました（HTTP ${response.status}）。`);
-      el.status.textContent = '取得できませんでした';
+    // まず再生中の曲。なければ最後に聴いた曲（listens）を1件だけ取る。
+    const playing = await callApi(`${userPath}playing-now`);
+    if (playing.listens?.length) {
+      renderTrack(normalizeListen(playing.listens[0]), true);
       return;
     }
 
-    const tracks = data?.recenttracks?.track;
-    const track = Array.isArray(tracks) ? tracks[0] : tracks;
-    if (!track) {
+    const recent = await callApi(`${userPath}listens`, { count: '1' });
+    if (!recent.listens?.length) {
       showError('再生履歴が見つかりませんでした。');
       el.status.textContent = '履歴なし';
       return;
     }
-
-    renderTrack(track, track['@attr']?.nowplaying === 'true');
-  } catch {
-    showError('通信に失敗しました。ネットワークを確認してください。');
+    renderTrack(normalizeListen(recent.listens[0]), false);
+  } catch (error) {
+    showError(error instanceof ApiError ? error.message : '通信に失敗しました。ネットワークを確認してください。');
     el.status.textContent = '取得できませんでした';
   } finally {
     el.reload.disabled = false;
@@ -199,20 +241,18 @@ async function fetchNowPlaying() {
 
 const settings = loadSettings();
 el.username.value = settings.username;
-el.apikey.value = settings.apiKey;
 el.template.value = settings.template;
 updateTweetLink();
 
-for (const input of [el.username, el.apikey, el.template]) {
+for (const input of [el.username, el.template]) {
   input.addEventListener('input', () => {
     requestPersistence();
     saveSettings({
       username: el.username.value,
-      apiKey: el.apikey.value,
       template: el.template.value,
     });
     // {profile} はユーザー名から作るので、どちらの変更でも作り直す。
-    if (input !== el.apikey && currentTrack) {
+    if (currentTrack) {
       el.postText.value = buildPostText(currentTrack);
       updateTweetLink();
     }
@@ -221,8 +261,10 @@ for (const input of [el.username, el.apikey, el.template]) {
 
 el.postText.addEventListener('input', updateTweetLink);
 el.reload.addEventListener('click', fetchNowPlaying);
+// 未照合のリリースだとジャケットがないことがある。そのときは♪に戻す。
+el.art.addEventListener('error', showArtPlaceholder);
 
-if (settings.username && settings.apiKey) {
+if (settings.username) {
   fetchNowPlaying();
 } else {
   el.settings.open = true;

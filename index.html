@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
     <meta name="theme-color" content="#080a03">
-    <title>NowPlaying from Last.fm</title>
-    <meta name="description" content="Last.fmの再生中の曲を取得して、Xに投稿します。">
+    <title>NowPlaying from ListenBrainz</title>
+    <meta name="description" content="ListenBrainzの再生中の曲を取得して、Xに投稿します。">
     <link rel="stylesheet" href="style.css">
     <link rel="icon" href="img/favicon.ico">
     <link rel="apple-touch-icon" href="img/apple-touch-icon-180x180.png" sizes="180x180">
@@ -15,7 +15,7 @@
 </head>
 <body>
     <main class="card">
-        <h1>NowPlaying <span>from Last.fm</span></h1>
+        <h1>NowPlaying <span>from ListenBrainz</span></h1>
 
         <section class="track" aria-live="polite">
             <img class="art" id="art" alt="" src="" hidden>
@@ -41,16 +41,8 @@
             <summary>設定</summary>
 
             <div class="field">
-                <label for="username">Last.fm ユーザー名</label>
+                <label for="username">ListenBrainz ユーザー名</label>
                 <input type="text" id="username" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
-            </div>
-
-            <div class="field">
-                <label for="apikey">API キー</label>
-                <input type="password" id="apikey" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-                <p class="hint">
-                    <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener">Last.fmで取得</a>できます。
-                </p>
             </div>
 
             <div class="field">
